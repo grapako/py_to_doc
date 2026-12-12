@@ -23,8 +23,13 @@ Usage from Python / Spyder console:
 Usage from a terminal:
 
     python py_to_doc.py Clase14-Actividad2-JIP.py --mode dark
+    python py_to_doc.py --interactive      # guided mode: asks for paths (py_to_doc.bat runs this)
 
 Only the standard library is needed. Tokens are classified with `tokenize`.
+
+Author: Juan Ignacio Peralta
+Development support: Sonnet 5.5 Extra
+Last edited: 2026-12-12
 """
 from __future__ import annotations
 
@@ -499,12 +504,55 @@ _DOC_RELS = (
 # --------------------------------------------------------------------------
 # Public API
 # --------------------------------------------------------------------------
+def _script_dir():
+    try:
+        return os.path.dirname(os.path.abspath(__file__))
+    except NameError:  # exec'd without __file__
+        return os.getcwd()
+
+
+def _path_candidates(text):
+    """Places a user-typed path may point to, most literal first.
+
+    On Windows a leading slash or backslash ("\\tests\\a.py") means "root of the
+    current drive", but people mean "inside the current folder". When the literal
+    path does not exist, such spellings are also tried relative to the working
+    folder and to the folder of this script. Windows-style backslashes are
+    accepted on Linux/macOS too.
+    """
+    raw = os.path.expandvars(os.path.expanduser(text.strip().strip("\"'")))
+    if os.sep == "/" and "\\" in raw:  # on Linux/macOS a backslash is a typed separator
+        raw = raw.replace("\\", "/")
+    forms = [raw]
+    anchors = [os.getcwd(), _script_dir()]
+    found = list(forms)
+    for form in forms:
+        rooted = form[:1] in ("\\", "/") and not os.path.splitdrive(form)[0]
+        relative = form.lstrip("\\/") if rooted else form
+        if rooted or not os.path.isabs(form):
+            found.extend(os.path.join(anchor, relative) for anchor in anchors)
+    return list(dict.fromkeys(found))
+
+
+def _find_file(text):
+    for candidate in _path_candidates(text):
+        if os.path.isfile(candidate):
+            return candidate
+    return None
+
+
 def _read_source(source):
     """Return (code, default_output_stem)."""
-    is_path = isinstance(source, os.PathLike) or (
-        isinstance(source, str) and "\n" not in source and os.path.isfile(source))
-    if is_path:
-        path = os.fspath(source)
+    if isinstance(source, os.PathLike):
+        text, must_be_file = os.fspath(source), True
+    elif isinstance(source, str):
+        text = source
+        must_be_file = "\n" not in source and source.strip().lower().endswith(".py")
+    else:
+        raise TypeError("source must be a path or a string with Python code")
+
+    path = _find_file(text) if "\n" not in text else None
+    if path:
         with open(path, "rb") as fh:
             data = fh.read()
         try:
@@ -512,17 +560,36 @@ def _read_source(source):
             code = data.decode(encoding)
         except (SyntaxError, UnicodeDecodeError, LookupError):
             code = data.decode("cp1252", errors="replace")
-        return code, os.path.splitext(path)[0]
-    if isinstance(source, str):
-        if "\n" not in source and source.strip().lower().endswith(".py"):
-            raise FileNotFoundError("No such file: {!r}".format(source))
-        return source, "code"
-    raise TypeError("source must be a path or a string with Python code")
+        return code, os.path.splitext(os.path.abspath(path))[0]
+    if must_be_file:
+        looked = "\n".join("  " + os.path.abspath(c) for c in _path_candidates(text))
+        raise FileNotFoundError(
+            "No such file: {!r}\nWorking folder: {}\nLooked in:\n{}".format(
+                text, os.getcwd(), looked))
+    return text, "code"
+
+
+def _resolve_output(output, stem, mode_key):
+    """Turn the user's `output` into a writable .docx path (folder must exist)."""
+    text = os.fspath(output).strip()
+    default_name = "{}_{}.docx".format(os.path.basename(stem), mode_key)
+    candidates = _path_candidates(text)
+    for candidate in candidates:  # an existing folder: write the default name in it
+        if os.path.isdir(candidate):
+            return os.path.join(candidate, default_name)
+    for candidate in candidates:  # a file path whose folder exists
+        if os.path.isdir(os.path.dirname(candidate) or "."):
+            if not os.path.splitext(candidate)[1]:
+                candidate += ".docx"
+            return candidate
+    raise FileNotFoundError(
+        "The output folder does not exist: {!r}\nWorking folder: {}".format(
+            text, os.getcwd()))
 
 
 def py_to_doc(source, mode="dark", output=None, *, font="Consolas",
-                font_size=10, width_cm=17.0, start_line=1, tab_size=4,
-                theme=None):
+              font_size=10, columns=79, width_cm=None, start_line=1,
+              tab_size=4, theme=None):
     """Convert Python code into a Word table (line numbers | colored code).
 
     Parameters
@@ -532,13 +599,16 @@ def py_to_doc(source, mode="dark", output=None, *, font="Consolas",
     mode : {"light", "dark"}
         Built-in theme ("claro" / "oscuro" are accepted as aliases).
     output : str, optional
-        Output .docx path. Default: next to the source, named
-        ``<name>_<mode>.docx`` (``code_<mode>.docx`` for a code string).
+        Output .docx path, or an existing folder. Default: next to the source,
+        named ``<name>_<mode>.docx`` (``code_<mode>.docx`` for a code string).
     font, font_size : str, float
         Monospace font and size in points. The font must exist where the
         document is opened.
-    width_cm : float
-        Table width. 17 cm fits an A4 page with 2 cm margins.
+    columns : int
+        Characters that fit in the code column when ``width_cm`` is not given.
+        79 is the vertical reference line of Spyder (``edge_line_columns``).
+    width_cm : float, optional
+        Explicit table width in cm. When given, it replaces ``columns``.
     start_line : int
         Number shown for the first line.
     tab_size : int
@@ -558,8 +628,10 @@ def py_to_doc(source, mode="dark", output=None, *, font="Consolas",
         if mode_key not in THEMES:
             raise ValueError("mode must be 'light' or 'dark', got {!r}".format(mode))
         theme = THEMES[mode_key]
-    if output is None:
+    if output is None or not str(output).strip():
         output = "{}_{}.docx".format(stem, mode_key)
+    else:
+        output = _resolve_output(output, stem, mode_key)
 
     text = code.replace("\ufeff", "").replace("\r\n", "\n").replace("\r", "\n")
     text = text.expandtabs(tab_size).rstrip()
@@ -583,18 +655,29 @@ def py_to_doc(source, mode="dark", output=None, *, font="Consolas",
 
     advance = _ADVANCE_EM.get(font.lower(), 0.6)
     char_w = advance * font_size * 20  # twips per character
-    total_w = int(round(width_cm / 2.54 * 1440))
     digits = max(2, len(str(last_label)))
     gutter_w = int(math.ceil((digits + 1) * char_w)) + 260  # +1 char of slack: a tight cell wraps its digits
-    max_chars = int((total_w - gutter_w - 160 - 120) / char_w)
+    code_pad = 160 + 120  # left + right padding of the code cell
+    if width_cm is None:
+        # exactly `columns` characters fit (+40 twips so rounding never wraps them)
+        total_w = gutter_w + int(math.ceil(columns * char_w)) + code_pad + 40
+    else:
+        total_w = int(round(width_cm / 2.54 * 1440))
+    max_chars = int((total_w - gutter_w - code_pad) / char_w)
     too_long = [start_line + i for i, ln in enumerate(lines) if len(ln) > max_chars]
     if too_long:
         shown = ", ".join(str(n) for n in too_long[:8])
         warnings.warn(
-            "Line(s) {} exceed ~{} characters, which is what fits in the code column "
-            "with {} {} pt and a {} cm table. They will wrap and the numbers will "
-            "drift out of line. Shorten them or raise width_cm.".format(
-                shown, max_chars, font, font_size, width_cm),
+            "Line(s) {} exceed {} characters, which is what fits in the code column "
+            "with {} {} pt and a {:.1f} cm table. They will wrap and the numbers will "
+            "drift out of line. Shorten them or raise columns / width_cm.".format(
+                shown, max_chars, font, font_size, total_w / 1440 * 2.54),
+            stacklevel=2)
+    if total_w > 11906 - 2 * 567:
+        warnings.warn(
+            "The table ({:.1f} cm) is wider than the text area of an A4 page; "
+            "reduce font_size/columns or widen the page margins in Word.".format(
+                total_w / 1440 * 2.54),
             stacklevel=2)
 
     document = _build_document_xml(lines, line_styles, labels, theme, font,
@@ -608,25 +691,232 @@ def py_to_doc(source, mode="dark", output=None, *, font="Consolas",
     return output
 
 
+# --------------------------------------------------------------------------
+# Guided mode: `python py_to_doc.py --interactive` (py_to_doc.bat runs this).
+# Asks for the input .py, the output .docx and the theme, and explains how
+# the tool works with an example.
+# --------------------------------------------------------------------------
+class _Console:
+    """Colors and box characters, with plain fallbacks when unsupported."""
+
+    _CODES = {"cyan": "96", "yellow": "93", "green": "92", "red": "91",
+              "dim": "90", "bold": "1;96"}
+
+    def __init__(self):
+        stream = sys.stdout
+        self.color = (bool(getattr(stream, "isatty", lambda: False)())
+                      and "NO_COLOR" not in os.environ)
+        if self.color and os.name == "nt":
+            try:
+                self.color = sys.getwindowsversion().build >= 10586
+            except AttributeError:
+                self.color = False
+            if self.color:
+                os.system("")  # makes the Windows console understand ANSI colors
+        encoding = getattr(stream, "encoding", None) or "ascii"
+        try:
+            "╔═╗║╚╝→✔".encode(encoding)
+            self.fancy = True
+        except (UnicodeEncodeError, LookupError):
+            self.fancy = False
+
+    def paint(self, text, style):
+        if not self.color:
+            return text
+        return "\033[{}m{}\033[0m".format(self._CODES[style], text)
+
+    def say(self, text="", style=None):
+        print(self.paint(text, style) if style else text)
+
+    def ask(self, question):
+        return input(self.paint("  " + question + " ", "yellow")).strip()
+
+    def banner(self, lines, width=66):
+        tl, tr, bl, br, h, v = (("╔", "╗", "╚", "╝", "═", "║") if self.fancy
+                                else ("+", "+", "+", "+", "-", "|"))
+        rows = [tl + h * width + tr]
+        rows += [v + line.center(width) + v for line in lines]
+        rows.append(bl + h * width + br)
+        for row in rows:
+            print("  " + self.paint(row, "cyan"))
+
+
+def _confirm(con, question, default=False):
+    hint = "S/n" if default else "s/N"
+    while True:
+        answer = con.ask("{} [{}]:".format(question, hint)).lower()
+        if not answer:
+            return default
+        if answer in ("s", "si", "sí", "y", "yes"):
+            return True
+        if answer in ("n", "no"):
+            return False
+
+
+def _ask_source(con, preset):
+    while True:
+        if preset:
+            text, preset = preset, None
+        else:
+            con.say("  (arrastrá el archivo hasta esta ventana o pegá la ruta; "
+                    "Enter vacío para salir)", "dim")
+            text = con.ask("Archivo .py de entrada >")
+        if not text.strip():
+            return None
+        path = _find_file(text)
+        if path:
+            return path
+        if any(os.path.isdir(c) for c in _path_candidates(text)):
+            con.say("  Esa ruta es una carpeta; indicá el archivo .py.", "red")
+        else:
+            con.say("  No encontré ese archivo. Revisá la ruta e intentá de nuevo.", "red")
+
+
+def _ask_output(con, default_out):
+    con.say("  (Enter = {})".format(default_out), "dim")
+    while True:
+        text = con.ask("Archivo .docx de salida >")
+        if not text:
+            out = default_out
+        else:
+            out = None
+            candidates = _path_candidates(text)
+            for candidate in candidates:  # a folder: keep the default file name
+                if os.path.isdir(candidate):
+                    out = os.path.join(candidate, os.path.basename(default_out))
+                    break
+            if out is None:
+                for candidate in candidates:  # a file path whose folder exists
+                    if os.path.isdir(os.path.dirname(candidate) or "."):
+                        out = candidate if os.path.splitext(candidate)[1] else candidate + ".docx"
+                        break
+            if out is None:
+                con.say("  Esa carpeta no existe. Probá con otra ruta.", "red")
+                continue
+        if os.path.exists(out) and not _confirm(
+                con, "Ya existe {}. ¿Sobrescribir?".format(os.path.basename(out))):
+            continue
+        return out
+
+
+def _ask_mode(con):
+    con.say("  [1] Claro    (para imprimir exámenes)")
+    con.say("  [2] Oscuro   (estilo Spyder, para resoluciones)")
+    while True:
+        text = con.ask("Modo [Enter = 2] >").lower()
+        if text in ("", "2", "o", "oscuro", "d", "dark"):
+            return "dark"
+        if text in ("1", "c", "claro", "l", "light"):
+            return "light"
+        con.say("  Escribí 1 (claro) o 2 (oscuro).", "red")
+
+
+def _open_file(path):
+    if hasattr(os, "startfile"):
+        os.startfile(path)
+    else:
+        import subprocess
+        subprocess.run(["open" if sys.platform == "darwin" else "xdg-open", path],
+                       check=False)
+
+
+def _convert_and_report(con, source, output, mode):
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        try:
+            result = py_to_doc(source, mode=mode, output=output)
+        except PermissionError:
+            con.say("  No se pudo guardar el archivo. ¿Está abierto en Word? "
+                    "Cerralo y probá de nuevo.", "red")
+            return
+        except (OSError, ValueError) as exc:
+            con.say("  Error: {}".format(exc), "red")
+            return
+    for note in caught:
+        con.say("  Aviso: {}".format(note.message), "yellow")
+    con.say("")
+    con.say("  {} Listo: {}".format("✔" if con.fancy else "OK", result), "green")
+    if _confirm(con, "¿Abrir el documento ahora?"):
+        _open_file(result)
+
+
+def _wizard(first_source=None):
+    con = _Console()
+    arrow = "→" if con.fancy else "->"
+    con.say()
+    con.banner(["", "py_to_doc", "Python {} Word (.docx) con colores de Spyder".format(arrow), ""])
+    con.say()
+    con.say("  CÓMO FUNCIONA", "bold")
+    con.say("    1. Indicás el archivo .py que querés convertir.")
+    con.say("    2. Elegís dónde guardar el .docx (Enter = misma carpeta y mismo nombre).")
+    con.say("    3. Elegís el modo: claro (para imprimir) u oscuro (estilo Spyder).")
+    con.say("    Resultado: una tabla de Word con la numeración y el código como texto")
+    con.say("    editable. Copiala a tu documento o abrila directo en Google Docs.")
+    con.say()
+    con.say("  EJEMPLO", "bold")
+    con.say("    Archivo .py de entrada  >  C:\\Mis scripts\\tests\\ejercicio1.py", "dim")
+    con.say("    Archivo .docx de salida >  (Enter)  {}  C:\\Mis scripts\\tests\\ejercicio1.docx".format(arrow), "dim")
+    con.say("    Modo                    >  2", "dim")
+    con.say()
+    con.say("  Tip: también podés arrastrar el .py sobre py_to_doc.bat.", "dim")
+    con.say()
+    pending = first_source
+    try:
+        while True:
+            source = _ask_source(con, pending)
+            pending = None
+            if source is None:
+                break
+            default_out = os.path.splitext(os.path.abspath(source))[0] + ".docx"
+            output = _ask_output(con, default_out)
+            mode = _ask_mode(con)
+            _convert_and_report(con, source, output, mode)
+            con.say()
+            if not _confirm(con, "¿Convertir otro archivo?"):
+                break
+            con.say()
+    except (KeyboardInterrupt, EOFError):
+        con.say()
+        con.say("  Cancelado.", "yellow")
+        return 1
+    con.say()
+    con.say("  Hasta la próxima.", "green")
+    return 0
+
+
 def _main(argv):
     import argparse
     parser = argparse.ArgumentParser(
         description="Convert Python code into a syntax-highlighted Word table.")
-    parser.add_argument("source", help="path to a .py file")
+    parser.add_argument("source", nargs="?", help="path to a .py file")
+    parser.add_argument("-i", "--interactive", action="store_true",
+                        help="guided mode: asks for the input, output and theme")
     parser.add_argument("-m", "--mode", default="light", choices=["light", "dark", "claro", "oscuro"])
     parser.add_argument("-o", "--output", help="output .docx path")
     parser.add_argument("--font", default="Consolas")
     parser.add_argument("--size", type=float, default=10, help="font size in points")
-    parser.add_argument("--width-cm", type=float, default=17.0)
+    parser.add_argument("--columns", type=int, default=79,
+                        help="characters per line that fit in the code column (default: 79, Spyder's reference line)")
+    parser.add_argument("--width-cm", type=float, default=None,
+                        help="explicit table width in cm (replaces --columns)")
     parser.add_argument("--start-line", type=int, default=1)
     args = parser.parse_args(argv)
-    print(py_to_doc(args.source, mode=args.mode, output=args.output, font=args.font,
-                      font_size=args.size, width_cm=args.width_cm,
-                      start_line=args.start_line))
+    if args.interactive:
+        return _wizard(args.source)
+    if not args.source:
+        parser.error("the following arguments are required: source (or use --interactive)")
+    try:
+        print(py_to_doc(args.source, mode=args.mode, output=args.output,
+                        font=args.font, font_size=args.size, columns=args.columns,
+                        width_cm=args.width_cm, start_line=args.start_line))
+    except (FileNotFoundError, ValueError, OSError) as exc:
+        print("Error: {}".format(exc), file=sys.stderr)
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
     if len(sys.argv) > 1:
-        _main(sys.argv[1:])
+        sys.exit(_main(sys.argv[1:]))
     else:
         print(__doc__)
