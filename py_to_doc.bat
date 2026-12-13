@@ -1,21 +1,22 @@
 @echo off
 setlocal EnableExtensions
-title py_to_doc - Python a Word
+title py_to_doc - Python to Word
 
 rem ======================================================================
-rem  py_to_doc.bat - lanzador de py_to_doc.py
+rem  py_to_doc.bat - launcher for py_to_doc.py
 rem
-rem  Busca Python y abre el asistente de py_to_doc.py (modo --interactive),
-rem  que explica como funciona y pide la ruta del .py, la del .docx y el
-rem  modo (claro u oscuro). Tambien podes arrastrar un .py sobre este .bat.
+rem  Finds Python and starts the guided mode of py_to_doc.py (--interactive),
+rem  which explains how the tool works and asks for the .py file, the .docx
+rem  file and the theme (light or dark). You can also drag a .py file onto
+rem  this .bat.
 rem
-rem  Este archivo y py_to_doc.py tienen que estar en la misma carpeta.
+rem  This file and py_to_doc.py must be in the same folder.
 rem
-rem  Si no encuentra Python solo, escribi abajo la ruta de tu python.exe:
-rem      set "PYTHON_EXE=C:\Users\TuUsuario\miniconda3\python.exe"
+rem  If Python is not found automatically, set the path to python.exe below:
+rem      set "PYTHON_EXE=C:\Users\YourName\miniconda3\python.exe"
 rem
-rem  Autor: Juan Ignacio Peralta - Soporte: Sonnet 5.5 Extra
-rem  Ultima edicion: 2026-12-12
+rem  Author: Juan Ignacio Peralta - Support: Sonnet 5.5 Extra
+rem  Last edited: 2026-12-13
 rem ======================================================================
 set "PYTHON_EXE="
 
@@ -50,32 +51,32 @@ goto no_python
 
 :run
 cls
-if "%~1"=="" goto run_asistente
+if "%~1"=="" goto run_guided
 "%PYEXE%" %PYARG% "%SCRIPT%" --interactive "%~1"
 goto fin
 
-:run_asistente
+:run_guided
 "%PYEXE%" %PYARG% "%SCRIPT%" --interactive
 goto fin
 
 :no_script
 echo.
-echo   [!] No encuentro py_to_doc.py junto a este archivo .bat.
-echo       Los dos archivos tienen que estar en la misma carpeta.
+echo   [!] py_to_doc.py was not found next to this .bat file.
+echo       Both files must be in the same folder.
 goto fin
 
 :no_python
 echo.
-echo   [!] No encontre Python en esta computadora.
-echo       1) Instalalo desde https://www.python.org/downloads/
-echo          (en el instalador, tilda "Add python.exe to PATH"), o bien
-echo       2) abri este .bat con el Bloc de notas y completa la linea
-echo          set "PYTHON_EXE=" con la ruta de tu python.exe.
+echo   [!] Python was not found on this computer.
+echo       1) Install it from https://www.python.org/downloads/
+echo          (in the installer, check "Add python.exe to PATH"), or
+echo       2) open this .bat in a text editor and set the
+echo          PYTHON_EXE line to the path of your python.exe.
 goto fin
 
 :fin
 echo.
-echo   Presiona una tecla para cerrar esta ventana...
+echo   Press any key to close this window...
 pause >nul
 endlocal
 exit /b 0

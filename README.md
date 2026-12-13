@@ -55,7 +55,7 @@ Double-click `py_to_doc.bat`, or drag a `.py` file onto it. It looks for Python 
 
 The `.bat` and `py_to_doc.py` must be in the same folder. If Python is not found automatically, open the `.bat` in a text editor and set `PYTHON_EXE` to the path of your `python.exe`.
 
-The same guided mode runs anywhere with `python py_to_doc.py --interactive`. Its prompts are currently in Spanish.
+The same guided mode runs on any system with `python py_to_doc.py --interactive`.
 
 ### 2. Command line
 
@@ -153,4 +153,4 @@ MIT. See [LICENSE](LICENSE).
 
 - **Author:** Juan Ignacio Peralta, Faculty Instructor (*Docente de Cátedra*), *Introduction to Computational Thinking (IPC)*, School of Artificial Intelligence Engineering, Universidad de San Andrés (UdeSA).
 - **Development support:** Sonnet 5.5 Extra.
-- **Last edited:** 2026-12-12. The badge at the top shows the date of the latest commit.
+- **Last edited:** 2026-12-13. The badge at the top shows the date of the latest commit.

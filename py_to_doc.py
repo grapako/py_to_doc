@@ -29,7 +29,7 @@ Only the standard library is needed. Tokens are classified with `tokenize`.
 
 Author: Juan Ignacio Peralta
 Development support: Sonnet 5.5 Extra
-Last edited: 2026-12-12
+Last edited: 2026-12-13
 """
 from __future__ import annotations
 
@@ -47,55 +47,7 @@ __all__ = ["py_to_doc", "THEMES"]
 
 __author__ = "Juan Ignacio Peralta"
 __support__ = "Sonnet 5.5 Extra"
-__last_edited__ = "2026-12-12"
-
-# Language of warnings and errors. The library speaks English; the guided mode
-# (py_to_doc.bat) switches to Spanish.
-_LANG = "en"
-_MESSAGES = {
-    "tokens_warning": {
-        "en": "Some lines are not valid Python tokens; the tokens before the first "
-              "problem keep their exact colors, the following lines are colored "
-              "line by line (a multi-line string there may be colored wrongly).",
-        "es": "Algunas líneas no son Python válido; los tokens anteriores al primer "
-              "problema conservan sus colores exactos y las líneas siguientes se "
-              "colorean de a una (un string de varias líneas ahí puede quedar mal coloreado).",
-    },
-    "long_lines": {
-        "en": "Line(s) {} exceed {} characters, which is what fits in the code column "
-              "with {} {} pt and a {:.1f} cm table. They will wrap and the numbers will "
-              "drift out of line. Shorten them or raise columns / width_cm.",
-        "es": "La(s) línea(s) {} superan los {} caracteres que entran en la columna de "
-              "código con {} {} pt y una tabla de {:.1f} cm. Se van a partir en dos y la "
-              "numeración se va a desalinear. Acortalas o aumentá columns / width_cm.",
-    },
-    "table_wide": {
-        "en": "The table ({:.1f} cm) is wider than the text area of an A4 page; "
-              "reduce font_size/columns or widen the page margins in Word.",
-        "es": "La tabla ({:.1f} cm) es más ancha que el área de texto de una hoja A4; "
-              "reducí font_size/columns o ensanchá los márgenes de la hoja en Word.",
-    },
-    "no_file": {
-        "en": "No such file: {!r}\nWorking folder: {}\nLooked in:\n{}",
-        "es": "No existe el archivo: {!r}\nCarpeta de trabajo: {}\nSe buscó en:\n{}",
-    },
-    "no_out_dir": {
-        "en": "The output folder does not exist: {!r}\nWorking folder: {}",
-        "es": "La carpeta de salida no existe: {!r}\nCarpeta de trabajo: {}",
-    },
-    "bad_mode": {
-        "en": "mode must be 'light' or 'dark', got {!r}",
-        "es": "mode debe ser 'light' u 'dark' (o 'claro' / 'oscuro'), se recibió {!r}",
-    },
-    "no_code": {
-        "en": "the source has no code",
-        "es": "el archivo no tiene código",
-    },
-}
-
-
-def _msg(key, *args):
-    return _MESSAGES[key][_LANG].format(*args)
+__last_edited__ = "2026-12-13"
 
 # --------------------------------------------------------------------------
 # Themes. Each style is (hex color, bold, italic). A class missing from a
@@ -615,7 +567,9 @@ def _read_source(source):
         return code, os.path.splitext(os.path.abspath(path))[0]
     if must_be_file:
         looked = "\n".join("  " + os.path.abspath(c) for c in _path_candidates(text))
-        raise FileNotFoundError(_msg("no_file", text, os.getcwd(), looked))
+        raise FileNotFoundError(
+            "No such file: {!r}\nWorking folder: {}\nLooked in:\n{}".format(
+                text, os.getcwd(), looked))
     return text, "code"
 
 
@@ -632,7 +586,9 @@ def _resolve_output(output, stem, mode_key):
             if not os.path.splitext(candidate)[1]:
                 candidate += ".docx"
             return candidate
-    raise FileNotFoundError(_msg("no_out_dir", text, os.getcwd()))
+    raise FileNotFoundError(
+        "The output folder does not exist: {!r}\nWorking folder: {}".format(
+            text, os.getcwd()))
 
 
 def py_to_doc(source, mode="dark", output=None, *, font="Consolas",
@@ -674,7 +630,7 @@ def py_to_doc(source, mode="dark", output=None, *, font="Consolas",
     mode_key = _MODE_ALIASES.get(str(mode).lower(), str(mode).lower())
     if theme is None:
         if mode_key not in THEMES:
-            raise ValueError(_msg("bad_mode", mode))
+            raise ValueError("mode must be 'light' or 'dark', got {!r}".format(mode))
         theme = THEMES[mode_key]
     if output is None or not str(output).strip():
         output = "{}_{}.docx".format(stem, mode_key)
@@ -684,11 +640,15 @@ def py_to_doc(source, mode="dark", output=None, *, font="Consolas",
     text = code.replace("\ufeff", "").replace("\r\n", "\n").replace("\r", "\n")
     text = text.expandtabs(tab_size).rstrip()
     if not text:
-        raise ValueError(_msg("no_code"))
+        raise ValueError("the source has no code")
 
     styles = ["normal"] * len(text)
     if not _highlight(text, styles):
-        warnings.warn(_msg("tokens_warning"), stacklevel=2)
+        warnings.warn(
+            "Some lines are not valid Python tokens; the tokens before the first "
+            "problem keep their exact colors, the following lines are colored "
+            "line by line (a multi-line string there may be colored wrongly).",
+            stacklevel=2)
 
     lines = text.split("\n")
     starts = _line_starts(text)
@@ -711,10 +671,18 @@ def py_to_doc(source, mode="dark", output=None, *, font="Consolas",
     too_long = [start_line + i for i, ln in enumerate(lines) if len(ln) > max_chars]
     if too_long:
         shown = ", ".join(str(n) for n in too_long[:8])
-        warnings.warn(_msg("long_lines", shown, max_chars, font, font_size,
-                           total_w / 1440 * 2.54), stacklevel=2)
+        warnings.warn(
+            "Line(s) {} exceed {} characters, which is what fits in the code column "
+            "with {} {} pt and a {:.1f} cm table. They will wrap and the numbers will "
+            "drift out of line. Shorten them or raise columns / width_cm.".format(
+                shown, max_chars, font, font_size, total_w / 1440 * 2.54),
+            stacklevel=2)
     if total_w > 11906 - 2 * 567:
-        warnings.warn(_msg("table_wide", total_w / 1440 * 2.54), stacklevel=2)
+        warnings.warn(
+            "The table ({:.1f} cm) is wider than the text area of an A4 page; "
+            "reduce font_size/columns or widen the page margins in Word.".format(
+                total_w / 1440 * 2.54),
+            stacklevel=2)
 
     document = _build_document_xml(lines, line_styles, labels, theme, font,
                                    font_size, total_w, gutter_w)
@@ -729,8 +697,8 @@ def py_to_doc(source, mode="dark", output=None, *, font="Consolas",
 
 # --------------------------------------------------------------------------
 # Guided mode: `python py_to_doc.py --interactive` (py_to_doc.bat runs this).
-# Asks for the input .py, the output .docx and the theme, and explains how
-# the tool works with an example.
+# Explains how the tool works with an example, then asks for the input .py,
+# the output .docx and the theme.
 # --------------------------------------------------------------------------
 class _Console:
     """Colors and box characters, with plain fallbacks when unsupported."""
@@ -751,7 +719,7 @@ class _Console:
                 os.system("")  # makes the Windows console understand ANSI colors
         encoding = getattr(stream, "encoding", None) or "ascii"
         try:
-            "╔═╗║╚╝→✔".encode(encoding)
+            "╔═╗║╚╝→✔·".encode(encoding)
             self.fancy = True
         except (UnicodeEncodeError, LookupError):
             self.fancy = False
@@ -778,12 +746,12 @@ class _Console:
 
 
 def _confirm(con, question, default=False):
-    hint = "S/n" if default else "s/N"
+    hint = "Y/n" if default else "y/N"
     while True:
         answer = con.ask("{} [{}]:".format(question, hint)).lower()
         if not answer:
             return default
-        if answer in ("s", "si", "sí", "y", "yes"):
+        if answer in ("y", "yes"):
             return True
         if answer in ("n", "no"):
             return False
@@ -794,24 +762,24 @@ def _ask_source(con, preset):
         if preset:
             text, preset = preset, None
         else:
-            con.say("  (arrastrá el archivo hasta esta ventana o pegá la ruta; "
-                    "Enter vacío para salir)", "dim")
-            text = con.ask("Archivo .py de entrada >")
+            con.say("  (drag the file into this window or paste its path; "
+                    "press Enter on an empty line to quit)", "dim")
+            text = con.ask("Input .py file >")
         if not text.strip():
             return None
         path = _find_file(text)
         if path:
             return path
         if any(os.path.isdir(c) for c in _path_candidates(text)):
-            con.say("  Esa ruta es una carpeta; indicá el archivo .py.", "red")
+            con.say("  That path is a folder; enter the .py file.", "red")
         else:
-            con.say("  No encontré ese archivo. Revisá la ruta e intentá de nuevo.", "red")
+            con.say("  File not found. Check the path and try again.", "red")
 
 
 def _ask_output(con, default_out):
     con.say("  (Enter = {})".format(default_out), "dim")
     while True:
-        text = con.ask("Archivo .docx de salida >")
+        text = con.ask("Output .docx file >")
         if not text:
             out = default_out
         else:
@@ -827,24 +795,24 @@ def _ask_output(con, default_out):
                         out = candidate if os.path.splitext(candidate)[1] else candidate + ".docx"
                         break
             if out is None:
-                con.say("  Esa carpeta no existe. Probá con otra ruta.", "red")
+                con.say("  That folder does not exist. Try another path.", "red")
                 continue
         if os.path.exists(out) and not _confirm(
-                con, "Ya existe {}. ¿Sobrescribir?".format(os.path.basename(out))):
+                con, "{} already exists. Overwrite?".format(os.path.basename(out))):
             continue
         return out
 
 
 def _ask_mode(con):
-    con.say("  [1] Claro    (para imprimir exámenes)")
-    con.say("  [2] Oscuro   (estilo Spyder, para resoluciones)")
+    con.say("  [1] Light   (for printed exams)")
+    con.say("  [2] Dark    (Spyder style, for solutions)")
     while True:
-        text = con.ask("Modo [Enter = 2] >").lower()
-        if text in ("", "2", "o", "oscuro", "d", "dark"):
+        text = con.ask("Theme [Enter = 2] >").lower()
+        if text in ("", "2", "d", "dark"):
             return "dark"
-        if text in ("1", "c", "claro", "l", "light"):
+        if text in ("1", "l", "light"):
             return "light"
-        con.say("  Escribí 1 (claro) o 2 (oscuro).", "red")
+        con.say("  Type 1 (light) or 2 (dark).", "red")
 
 
 def _open_file(path):
@@ -862,44 +830,42 @@ def _convert_and_report(con, source, output, mode):
         try:
             result = py_to_doc(source, mode=mode, output=output)
         except PermissionError:
-            con.say("  No se pudo guardar el archivo. ¿Está abierto en Word? "
-                    "Cerralo y probá de nuevo.", "red")
+            con.say("  Could not save the file. Is it open in Word? "
+                    "Close it and try again.", "red")
             return
         except (OSError, ValueError) as exc:
             con.say("  Error: {}".format(exc), "red")
             return
     for note in caught:
-        con.say("  Aviso: {}".format(note.message), "yellow")
+        con.say("  Warning: {}".format(note.message), "yellow")
     con.say("")
-    con.say("  {} Listo: {}".format("✔" if con.fancy else "OK", result), "green")
-    if _confirm(con, "¿Abrir el documento ahora?"):
+    con.say("  {} Done: {}".format("✔" if con.fancy else "OK", result), "green")
+    if _confirm(con, "Open the document now?"):
         _open_file(result)
 
 
 def _wizard(first_source=None):
-    global _LANG
-    _LANG = "es"  # the guided mode talks to the user in Spanish
     con = _Console()
     arrow = "→" if con.fancy else "->"
-    con.say()
-    con.banner(["", "py_to_doc", "Python {} Word (.docx) con colores de Spyder".format(arrow), ""])
     dot = "·" if con.fancy else "-"
-    con.say("  por {a} {d} soporte: {s} {d} editado {e}".format(
+    con.say()
+    con.banner(["", "py_to_doc", "Python {} Word (.docx) with Spyder-style colors".format(arrow), ""])
+    con.say("  by {a} {d} support: {s} {d} last edited {e}".format(
         a=__author__, s=__support__, e=__last_edited__, d=dot), "dim")
     con.say()
-    con.say("  CÓMO FUNCIONA", "bold")
-    con.say("    1. Indicás el archivo .py que querés convertir.")
-    con.say("    2. Elegís dónde guardar el .docx (Enter = misma carpeta y mismo nombre).")
-    con.say("    3. Elegís el modo: claro (para imprimir) u oscuro (estilo Spyder).")
-    con.say("    Resultado: una tabla de Word con la numeración y el código como texto")
-    con.say("    editable. Copiala a tu documento o abrila directo en Google Docs.")
+    con.say("  HOW IT WORKS", "bold")
+    con.say("    1. Enter the .py file you want to convert.")
+    con.say("    2. Choose where to save the .docx (Enter = same folder and name as the input).")
+    con.say("    3. Choose the theme: light (for printing) or dark (Spyder style).")
+    con.say("    Result: a Word table with line numbers and the code as editable text.")
+    con.say("    Paste it into your document or open it in Google Docs.")
     con.say()
-    con.say("  EJEMPLO", "bold")
-    con.say("    Archivo .py de entrada  >  C:\\Mis scripts\\tests\\ejercicio1.py", "dim")
-    con.say("    Archivo .docx de salida >  (Enter)  {}  C:\\Mis scripts\\tests\\ejercicio1.docx".format(arrow), "dim")
-    con.say("    Modo                    >  2", "dim")
+    con.say("  EXAMPLE", "bold")
+    con.say("    Input .py file    >  C:\\My scripts\\tests\\exercise1.py", "dim")
+    con.say("    Output .docx file >  (Enter)  {}  C:\\My scripts\\tests\\exercise1.docx".format(arrow), "dim")
+    con.say("    Theme             >  2", "dim")
     con.say()
-    con.say("  Tip: también podés arrastrar el .py sobre py_to_doc.bat.", "dim")
+    con.say("  Tip: you can also drag a .py file onto py_to_doc.bat.", "dim")
     con.say()
     pending = first_source
     try:
@@ -913,15 +879,15 @@ def _wizard(first_source=None):
             mode = _ask_mode(con)
             _convert_and_report(con, source, output, mode)
             con.say()
-            if not _confirm(con, "¿Convertir otro archivo?"):
+            if not _confirm(con, "Convert another file?"):
                 break
             con.say()
     except (KeyboardInterrupt, EOFError):
         con.say()
-        con.say("  Cancelado.", "yellow")
+        con.say("  Cancelled.", "yellow")
         return 1
     con.say()
-    con.say("  Hasta la próxima.", "green")
+    con.say("  Goodbye.", "green")
     return 0
 
 
