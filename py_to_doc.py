@@ -45,6 +45,58 @@ from xml.sax.saxutils import escape
 
 __all__ = ["py_to_doc", "THEMES"]
 
+__author__ = "Juan Ignacio Peralta"
+__support__ = "Sonnet 5.5 Extra"
+__last_edited__ = "2026-12-12"
+
+# Language of warnings and errors. The library speaks English; the guided mode
+# (py_to_doc.bat) switches to Spanish.
+_LANG = "en"
+_MESSAGES = {
+    "tokens_warning": {
+        "en": "Some lines are not valid Python tokens; the tokens before the first "
+              "problem keep their exact colors, the following lines are colored "
+              "line by line (a multi-line string there may be colored wrongly).",
+        "es": "Algunas líneas no son Python válido; los tokens anteriores al primer "
+              "problema conservan sus colores exactos y las líneas siguientes se "
+              "colorean de a una (un string de varias líneas ahí puede quedar mal coloreado).",
+    },
+    "long_lines": {
+        "en": "Line(s) {} exceed {} characters, which is what fits in the code column "
+              "with {} {} pt and a {:.1f} cm table. They will wrap and the numbers will "
+              "drift out of line. Shorten them or raise columns / width_cm.",
+        "es": "La(s) línea(s) {} superan los {} caracteres que entran en la columna de "
+              "código con {} {} pt y una tabla de {:.1f} cm. Se van a partir en dos y la "
+              "numeración se va a desalinear. Acortalas o aumentá columns / width_cm.",
+    },
+    "table_wide": {
+        "en": "The table ({:.1f} cm) is wider than the text area of an A4 page; "
+              "reduce font_size/columns or widen the page margins in Word.",
+        "es": "La tabla ({:.1f} cm) es más ancha que el área de texto de una hoja A4; "
+              "reducí font_size/columns o ensanchá los márgenes de la hoja en Word.",
+    },
+    "no_file": {
+        "en": "No such file: {!r}\nWorking folder: {}\nLooked in:\n{}",
+        "es": "No existe el archivo: {!r}\nCarpeta de trabajo: {}\nSe buscó en:\n{}",
+    },
+    "no_out_dir": {
+        "en": "The output folder does not exist: {!r}\nWorking folder: {}",
+        "es": "La carpeta de salida no existe: {!r}\nCarpeta de trabajo: {}",
+    },
+    "bad_mode": {
+        "en": "mode must be 'light' or 'dark', got {!r}",
+        "es": "mode debe ser 'light' u 'dark' (o 'claro' / 'oscuro'), se recibió {!r}",
+    },
+    "no_code": {
+        "en": "the source has no code",
+        "es": "el archivo no tiene código",
+    },
+}
+
+
+def _msg(key, *args):
+    return _MESSAGES[key][_LANG].format(*args)
+
 # --------------------------------------------------------------------------
 # Themes. Each style is (hex color, bold, italic). A class missing from a
 # theme falls back to "normal".
@@ -563,9 +615,7 @@ def _read_source(source):
         return code, os.path.splitext(os.path.abspath(path))[0]
     if must_be_file:
         looked = "\n".join("  " + os.path.abspath(c) for c in _path_candidates(text))
-        raise FileNotFoundError(
-            "No such file: {!r}\nWorking folder: {}\nLooked in:\n{}".format(
-                text, os.getcwd(), looked))
+        raise FileNotFoundError(_msg("no_file", text, os.getcwd(), looked))
     return text, "code"
 
 
@@ -582,9 +632,7 @@ def _resolve_output(output, stem, mode_key):
             if not os.path.splitext(candidate)[1]:
                 candidate += ".docx"
             return candidate
-    raise FileNotFoundError(
-        "The output folder does not exist: {!r}\nWorking folder: {}".format(
-            text, os.getcwd()))
+    raise FileNotFoundError(_msg("no_out_dir", text, os.getcwd()))
 
 
 def py_to_doc(source, mode="dark", output=None, *, font="Consolas",
@@ -626,7 +674,7 @@ def py_to_doc(source, mode="dark", output=None, *, font="Consolas",
     mode_key = _MODE_ALIASES.get(str(mode).lower(), str(mode).lower())
     if theme is None:
         if mode_key not in THEMES:
-            raise ValueError("mode must be 'light' or 'dark', got {!r}".format(mode))
+            raise ValueError(_msg("bad_mode", mode))
         theme = THEMES[mode_key]
     if output is None or not str(output).strip():
         output = "{}_{}.docx".format(stem, mode_key)
@@ -636,15 +684,11 @@ def py_to_doc(source, mode="dark", output=None, *, font="Consolas",
     text = code.replace("\ufeff", "").replace("\r\n", "\n").replace("\r", "\n")
     text = text.expandtabs(tab_size).rstrip()
     if not text:
-        raise ValueError("the source has no code")
+        raise ValueError(_msg("no_code"))
 
     styles = ["normal"] * len(text)
     if not _highlight(text, styles):
-        warnings.warn(
-            "Some lines are not valid Python tokens; the tokens before the first "
-            "problem keep their exact colors, the following lines are colored "
-            "line by line (a multi-line string there may be colored wrongly).",
-            stacklevel=2)
+        warnings.warn(_msg("tokens_warning"), stacklevel=2)
 
     lines = text.split("\n")
     starts = _line_starts(text)
@@ -667,18 +711,10 @@ def py_to_doc(source, mode="dark", output=None, *, font="Consolas",
     too_long = [start_line + i for i, ln in enumerate(lines) if len(ln) > max_chars]
     if too_long:
         shown = ", ".join(str(n) for n in too_long[:8])
-        warnings.warn(
-            "Line(s) {} exceed {} characters, which is what fits in the code column "
-            "with {} {} pt and a {:.1f} cm table. They will wrap and the numbers will "
-            "drift out of line. Shorten them or raise columns / width_cm.".format(
-                shown, max_chars, font, font_size, total_w / 1440 * 2.54),
-            stacklevel=2)
+        warnings.warn(_msg("long_lines", shown, max_chars, font, font_size,
+                           total_w / 1440 * 2.54), stacklevel=2)
     if total_w > 11906 - 2 * 567:
-        warnings.warn(
-            "The table ({:.1f} cm) is wider than the text area of an A4 page; "
-            "reduce font_size/columns or widen the page margins in Word.".format(
-                total_w / 1440 * 2.54),
-            stacklevel=2)
+        warnings.warn(_msg("table_wide", total_w / 1440 * 2.54), stacklevel=2)
 
     document = _build_document_xml(lines, line_styles, labels, theme, font,
                                    font_size, total_w, gutter_w)
@@ -841,10 +877,15 @@ def _convert_and_report(con, source, output, mode):
 
 
 def _wizard(first_source=None):
+    global _LANG
+    _LANG = "es"  # the guided mode talks to the user in Spanish
     con = _Console()
     arrow = "→" if con.fancy else "->"
     con.say()
     con.banner(["", "py_to_doc", "Python {} Word (.docx) con colores de Spyder".format(arrow), ""])
+    dot = "·" if con.fancy else "-"
+    con.say("  por {a} {d} soporte: {s} {d} editado {e}".format(
+        a=__author__, s=__support__, e=__last_edited__, d=dot), "dim")
     con.say()
     con.say("  CÓMO FUNCIONA", "bold")
     con.say("    1. Indicás el archivo .py que querés convertir.")

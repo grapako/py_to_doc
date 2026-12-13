@@ -13,6 +13,9 @@ rem  Este archivo y py_to_doc.py tienen que estar en la misma carpeta.
 rem
 rem  Si no encuentra Python solo, escribi abajo la ruta de tu python.exe:
 rem      set "PYTHON_EXE=C:\Users\TuUsuario\miniconda3\python.exe"
+rem
+rem  Autor: Juan Ignacio Peralta - Soporte: Sonnet 5.5 Extra
+rem  Ultima edicion: 2026-12-12
 rem ======================================================================
 set "PYTHON_EXE="
 
@@ -72,6 +75,7 @@ goto fin
 
 :fin
 echo.
-pause
+echo   Presiona una tecla para cerrar esta ventana...
+pause >nul
 endlocal
 exit /b 0
